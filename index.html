@@ -3,184 +3,155 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>台股加權指數 量能技術監控</title>
+<title>台股前20大權值股 量能監控</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { font-family: -apple-system, "Noto Sans TC", sans-serif;
     background: #0d1117; color: #e6edf3; padding: 12px; }
-  h1 { font-size: 18px; text-align: center; color: #58a6ff; margin-bottom: 12px; }
-  .panel { background: #161b22; border: 1px solid #30363d; border-radius: 12px; padding: 14px; margin-bottom: 12px; }
-  .row { display: flex; justify-content: space-between; padding: 6px 0; font-size: 14px; }
-  .label { color: #8b949e; }
-  .value { font-weight: 600; }
-  .signal { margin-top: 12px; padding: 12px; border-radius: 10px; text-align: center; font-weight: 600; font-size: 14px; }
-  .buy { background: rgba(248,81,73,.18); color: #ff7b72; }
-  .sell { background: rgba(63,185,80,.18); color: #3fb950; }
-  .wait { background: rgba(139,148,158,.15); color: #c9d1d9; }
-  button { width: 100%; padding: 12px; margin-top: 12px; background: #238636; color: #fff; border: none; border-radius: 10px; font-weight: 600; font-size: 15px; }
-  h2 { font-size: 14px; color: #8b949e; margin-bottom: 8px; }
-  .chart-wrap { overflow-x: auto; }
-  canvas { display: block; }
+  h1 { font-size: 17px; text-align: center; color: #58a6ff; margin-bottom: 10px; }
+  .sub { text-align: center; font-size: 12px; color: #8b949e; margin-bottom: 12px; }
+  .stock { background: #161b22; border: 1px solid #30363d; border-radius: 12px;
+    padding: 12px; margin-bottom: 10px; }
+  .stock-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .name { font-size: 15px; font-weight: 700; }
+  .code { font-size: 12px; color: #8b949e; margin-left: 6px; }
+  .price { font-size: 16px; font-weight: 700; }
+  .chg { font-size: 13px; font-weight: 600; margin-left: 8px; }
+  .up { color: #ff7b72; }
+  .down { color: #3fb950; }
+  .flat { color: #8b949e; }
+  .meta { display: flex; justify-content: space-between; font-size: 12px; color: #8b949e; margin-bottom: 6px; }
+  .status { display: inline-block; padding: 3px 8px; border-radius: 6px; font-size: 12px; font-weight: 600; }
+  .s-hot { background: rgba(248,81,73,.18); color: #ff7b72; }
+  .s-cold { background: rgba(63,185,80,.18); color: #3fb950; }
+  .s-flat { background: rgba(139,148,158,.15); color: #8b949e; }
+  table { width: 100%; border-collapse: collapse; font-size: 11px; margin-top: 8px; }
+  th, td { padding: 4px 2px; text-align: right; border-bottom: 1px solid #21262d; }
+  th { color: #8b949e; font-weight: 500; }
+  td:first-child, th:first-child { text-align: left; }
+  button { width: 100%; padding: 12px; margin-bottom: 12px; background: #238636;
+    color: #fff; border: none; border-radius: 10px; font-weight: 600; font-size: 15px; }
+  #msg { text-align: center; font-size: 13px; color: #8b949e; margin-bottom: 10px; }
 </style>
 </head>
 <body>
-<h1>台股加權指數 量能技術監控</h1>
-
-<div class="panel">
-  <div class="row"><span class="label">資料日期</span><span class="value" id="date">--</span></div>
-  <div class="row"><span class="label">加權指數</span><span class="value" id="price">--</span></div>
-  <div class="row"><span class="label">當日成交量</span><span class="value" id="vol">--</span></div>
-  <div class="row"><span class="label">5 日均量</span><span class="value" id="ma5">--</span></div>
-  <div class="row"><span class="label">20 日均量</span><span class="value" id="ma20">--</span></div>
-  <div class="row"><span class="label">MACD</span><span class="value" id="macd">--</span></div>
-  <div class="row"><span class="label">KD (K/D)</span><span class="value" id="kd">--</span></div>
-  <div class="row"><span class="label">RSI(14)</span><span class="value" id="rsi">--</span></div>
-  <div id="signal" class="signal wait">載入中…</div>
-  <button onclick="load()">立即更新</button>
-</div>
-
-<div class="panel">
-  <h2>K 線圖（近 60 日）</h2>
-  <div class="chart-wrap"><canvas id="kline" width="900" height="300"></canvas></div>
-</div>
-
-<div class="panel">
-  <h2>成交量（近 60 日）</h2>
-  <div class="chart-wrap"><canvas id="volchart" width="900" height="160"></canvas></div>
-</div>
+<h1>台股前 20 大權值股 量能監控</h1>
+<div class="sub" id="date">載入中…</div>
+<button onclick="load()">立即更新</button>
+<div id="msg"></div>
+<div id="list"></div>
 
 <script>
-async function fetchTWSE() {
-  const url = "https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK?response=json";
-  const res = await fetch(url);
-  const json = await res.json();
-  if (!json.data || json.data.length === 0) throw new Error("no data");
-  const parseNum = s => Number(String(s).replace(/,/g, ""));
-  return json.data.slice(-60).map(r => ({
-    date: r[0],
-    volume: parseNum(r[1]),
-    amount: parseNum(r[2]),
-    taiex: parseNum(r[4]),
-    change: parseNum(r[5])
-  }));
-}
+const STOCKS = [
+  ["2330","台積電"],["2317","鴻海"],["2454","聯發科"],["2308","台達電"],
+  ["2881","富邦金"],["2882","國泰金"],["2382","廣達"],["3711","日月光投控"],
+  ["2891","中信金"],["2886","兆豐金"],["2303","聯電"],["2412","中華電"],
+  ["2884","玉山金"],["2885","元大金"],["2880","華南金"],["2892","第一金"],
+  ["1216","統一"],["1301","台塑"],["1303","南亞"],["2603","長榮"]
+];
 
-function fmtYi(v) { return (v / 1e8).toFixed(0) + " 億"; }
+function parseNum(s) { return Number(String(s).replace(/,/g, "")); }
 
-function calcEMA(arr, period) {
-  const k = 2 / (period + 1);
-  const ema = [arr[0]];
-  for (let i = 1; i < arr.length; i++) ema.push(arr[i] * k + ema[i-1] * (1 - k));
-  return ema;
-}
-function calcRSI(closes, period=14) {
-  let gains=0, losses=0;
-  for (let i=1;i<=period;i++){
-    const d=closes[i]-closes[i-1];
-    if(d>=0) gains+=d; else losses-=d;
+// 抓單檔近 12 個交易日（月報表 API）
+async function fetchStock(code) {
+  const now = new Date();
+  const results = [];
+  for (let m = 0; m < 2 && results.length < 12; m++) {
+    const d = new Date(now.getFullYear(), now.getMonth() - m, 1);
+    const y = d.getFullYear();
+    const mo = String(d.getMonth() + 1).padStart(2, "0");
+    const url = `https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=${y}${mo}01&stockNo=${code}&response=json`;
+    try {
+      const res = await fetch(url);
+      const json = await res.json();
+      if (!json.data) continue;
+      json.data.forEach(r => {
+        // 欄位: 日期, 成交股數, 成交金額, 開盤, 最高, 最低, 收盤, 漲跌價差, 成交筆數
+        results.push({
+          date: r[0],
+          volume: parseNum(r[1]),
+          close: parseNum(r[6]),
+          change: parseNum(r[7])
+        });
+      });
+    } catch(e) {}
   }
-  const rs = gains / (losses || 1e-9);
-  return 100 - 100/(1+rs);
-}
-function calcKD(closes, n=9) {
-  let k=50, d=50;
-  for (let i=n-1;i<closes.length;i++){
-    const hh = Math.max(...closes.slice(i-n+1,i+1));
-    const ll = Math.min(...closes.slice(i-n+1,i+1));
-    const rsv = ((closes[i]-ll)/((hh-ll)||1e-9))*100;
-    k = k*2/3 + rsv/3;
-    d = d*2/3 + k/3;
-  }
-  return {k, d};
+  return results.slice(-12);
 }
 
-function drawKline(data) {
-  const c = document.getElementById("kline");
-  const ctx = c.getContext("2d");
-  ctx.clearRect(0,0,c.width,c.height);
-  const pad = 30;
-  const prices = data.flatMap(d=>[d.taiex]);
-  const max = Math.max(...prices), min = Math.min(...prices);
-  const w = (c.width - pad*2) / data.length;
-  const y = p => c.height - pad - ((p - min)/(max - min || 1)) * (c.height - pad*2);
-
-  data.forEach((d, i) => {
-    const prev = i>0 ? data[i-1].taiex : d.taiex;
-    const up = d.taiex >= prev;
-    ctx.fillStyle = up ? "#ff7b72" : "#3fb950";
-    const x = pad + i*w;
-    const y1 = y(prev), y2 = y(d.taiex);
-    ctx.fillRect(x+w*0.2, Math.min(y1,y2), w*0.6, Math.abs(y2-y1)||2);
-  });
-  ctx.fillStyle = "#8b949e";
-  ctx.font = "10px sans-serif";
-  ctx.fillText(max.toFixed(0), 2, pad);
-  ctx.fillText(min.toFixed(0), 2, c.height-pad);
-  ctx.fillText(data[0].date, pad, c.height-8);
-  ctx.fillText(data[data.length-1].date, c.width-80, c.height-8);
+function fmtVol(v) {
+  if (v >= 1e8) return (v/1e8).toFixed(1) + "億股";
+  if (v >= 1e4) return (v/1e4).toFixed(0) + "萬股";
+  return Math.round(v) + "股";
 }
 
-function drawVolume(data, ma5) {
-  const c = document.getElementById("volchart");
-  const ctx = c.getContext("2d");
-  ctx.clearRect(0,0,c.width,c.height);
-  const pad = 30;
-  const max = Math.max(...data.map(d=>d.amount));
-  const w = (c.width - pad*2) / data.length;
-  data.forEach((d, i) => {
-    const h = (d.amount / max) * (c.height - pad*2);
-    const x = pad + i*w;
-    const color = d.amount > ma5*1.5 ? "#ff7b72" : d.amount < ma5*0.7 ? "#3fb950" : "#58a6ff";
-    ctx.fillStyle = color;
-    ctx.fillRect(x+w*0.15, c.height-pad-h, w*0.7, h);
-  });
-  ctx.fillStyle = "#8b949e";
-  ctx.font = "10px sans-serif";
-  ctx.fillText("最大 "+fmtYi(max), 2, pad);
+function renderStock(code, name, data) {
+  if (!data.length) return `<div class="stock"><div class="name">${name} <span class="code">${code}</span></div><div class="meta">無資料</div></div>`;
+  const latest = data[data.length-1];
+  const prev = data.length > 1 ? data[data.length-2] : latest;
+  const chgPct = prev.close ? ((latest.close - prev.close) / prev.close) * 100 : 0;
+  const vols = data.map(d=>d.volume);
+  const prevVols = vols.slice(0,-1);
+  const ma5 = prevVols.slice(-5).reduce((a,b)=>a+b,0)/5;
+  const ma20 = prevVols.length >= 20 ? prevVols.slice(-20).reduce((a,b)=>a+b,0)/20 : ma5;
+  const vol = latest.volume;
+
+  let status, scls;
+  if (vol > ma5 * 1.5) { status = "🔥 爆量"; scls = "s-hot"; }
+  else if (vol < ma5 * 0.7) { status = "📉 量縮"; scls = "s-cold"; }
+  else { status = "➖ 平穩"; scls = "s-flat"; }
+
+  const cls = chgPct > 0 ? "up" : chgPct < 0 ? "down" : "flat";
+  const sign = chgPct > 0 ? "+" : "";
+
+  const last10 = data.slice(-10).reverse();
+  let rows = last10.map((d, i) => {
+    const prevD = data[data.length - 2 - i];
+    const pct = prevD ? ((d.close - prevD.close)/prevD.close)*100 : 0;
+    const pcls = pct > 0 ? "up" : pct < 0 ? "down" : "flat";
+    return `<tr>
+      <td>${d.date.slice(5)}</td>
+      <td>${d.close.toFixed(2)}</td>
+      <td class="${pcls}">${pct>0?"+":""}${pct.toFixed(2)}%</td>
+      <td>${fmtVol(d.volume)}</td>
+    </tr>`;
+  }).join("");
+
+  return `<div class="stock">
+    <div class="stock-header">
+      <div><span class="name">${name}</span><span class="code">${code}</span></div>
+      <div><span class="price">${latest.close.toFixed(2)}</span><span class="chg ${cls}">${sign}${chgPct.toFixed(2)}%</span></div>
+    </div>
+    <div class="meta">
+      <span>量 ${fmtVol(vol)} / 5日均量 ${fmtVol(ma5)}</span>
+      <span class="status ${scls}">${status}</span>
+    </div>
+    <table>
+      <thead><tr><th>日期</th><th>收盤</th><th>漲跌幅</th><th>成交量</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
+  </div>`;
 }
 
 async function load() {
-  document.getElementById("signal").textContent = "載入中…";
-  try {
-    const data = await fetchTWSE();
-    const latest = data[data.length-1];
-    const closes = data.map(d=>d.taiex);
-    const amounts = data.map(d=>d.amount);
-    const prevAmounts = amounts.slice(0,-1);
-    const ma5 = prevAmounts.slice(-5).reduce((a,b)=>a+b,0)/5;
-    const ma20 = prevAmounts.slice(-20).reduce((a,b)=>a+b,0)/20;
+  document.getElementById("msg").textContent = "載入中，約需 15–30 秒…";
+  document.getElementById("list").innerHTML = "";
+  const listEl = document.getElementById("list");
+  let done = 0;
+  const results = new Array(STOCKS.length).fill(null);
 
-    const ema12 = calcEMA(closes,12), ema26 = calcEMA(closes,26);
-    const macd = ema12[ema12.length-1] - ema26[ema26.length-1];
-    const rsi = calcRSI(closes);
-    const kd = calcKD(closes);
-
-    document.getElementById("date").textContent = latest.date;
-    document.getElementById("price").textContent = latest.taiex.toLocaleString("zh-TW",{minimumFractionDigits:2});
-    document.getElementById("vol").textContent = fmtYi(latest.amount);
-    document.getElementById("ma5").textContent = fmtYi(ma5);
-    document.getElementById("ma20").textContent = fmtYi(ma20);
-    document.getElementById("macd").textContent = macd.toFixed(2);
-    document.getElementById("kd").textContent = kd.k.toFixed(1)+" / "+kd.d.toFixed(1);
-    document.getElementById("rsi").textContent = rsi.toFixed(1);
-
-    let sig = "觀望：量能無明顯方向", cls = "signal wait";
-    const volHot = latest.amount > ma5 * 1.5;
-    const volCold = latest.amount < ma5 * 0.7;
-    const priceUp = latest.change > 0;
-    if (volHot && priceUp) { sig = "🔥 爆量上漲 → 偏多（留意過熱）"; cls = "signal buy"; }
-    else if (volHot && !priceUp) { sig = "⚠️ 爆量下跌 → 偏空／減碼"; cls = "signal sell"; }
-    else if (latest.amount > ma5 && priceUp && macd>0) { sig = "📈 量增價漲且 MACD 偏多 → 偏多"; cls = "signal buy"; }
-    else if (latest.amount > ma5 && !priceUp && macd<0) { sig = "📉 量增價跌且 MACD 偏空 → 偏空"; cls = "signal sell"; }
-    else if (volCold) { sig = "📉 量縮 → 觀望"; cls = "signal wait"; }
-
-    const s = document.getElementById("signal");
-    s.textContent = sig; s.className = cls;
-
-    drawKline(data);
-    drawVolume(data, ma5);
-  } catch(e) {
-    document.getElementById("signal").textContent = "取得資料失敗：" + e.message;
+  for (let i = 0; i < STOCKS.length; i++) {
+    const [code, name] = STOCKS[i];
+    fetchStock(code).then(data => {
+      results[i] = { code, name, data };
+      done++;
+      document.getElementById("msg").textContent = `已載入 ${done} / ${STOCKS.length}`;
+      listEl.innerHTML = results.filter(Boolean).map(r => renderStock(r.code, r.name, r.data)).join("");
+      if (done === STOCKS.length) {
+        document.getElementById("msg").textContent = "更新完成";
+        document.getElementById("date").textContent = "資料來源：TWSE 官方";
+      }
+    });
   }
 }
 load();
