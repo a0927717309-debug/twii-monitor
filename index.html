@@ -3,208 +3,160 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="theme-color" content="#0d1117">
-<title>台股加權指數量能監控</title>
+<title>台股加權指數 量能技術監控</title>
+<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
 <style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: -apple-system, "Noto Sans TC", sans-serif;
-    background: #0d1117; color: #e6edf3; min-height: 100vh;
-    display: flex; flex-direction: column; align-items: center; padding: 16px; }
-  .card { width: 100%; max-width: 420px; background: #161b22;
-    border: 1px solid #30363d; border-radius: 16px; padding: 20px; margin-top: 12px; }
-  h1 { font-size: 18px; text-align: center; color: #58a6ff; margin-bottom: 4px; }
-  h2 { font-size: 14px; color: #8b949e; margin: 18px 0 8px; border-left: 3px solid #58a6ff; padding-left: 8px; }
-  .time { text-align: center; font-size: 12px; color: #8b949e; margin-bottom: 16px; }
-  .price { font-size: 36px; font-weight: 700; text-align: center; margin: 8px 0; }
-  .row { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #21262d; }
-  .row:last-child { border-bottom: none; }
-  .label { color: #8b949e; font-size: 14px; }
-  .value { font-weight: 600; font-size: 14px; }
-  .status { margin-top: 16px; padding: 14px; border-radius: 12px;
-    text-align: center; font-weight: 600; font-size: 15px; }
-  .up { background: rgba(248,81,73,.15); color: #ff7b72; }
-  .down { background: rgba(63,185,80,.15); color: #3fb950; }
-  .flat { background: rgba(139,148,158,.15); color: #8b949e; }
-  .advice { margin-top: 10px; padding: 12px; border-radius: 10px;
-    font-size: 14px; text-align: center; font-weight: 600; }
-  .advice-buy { background: rgba(248,81,73,.18); color: #ff7b72; border: 1px solid rgba(248,81,73,.4); }
-  .advice-sell { background: rgba(63,185,80,.18); color: #3fb950; border: 1px solid rgba(63,185,80,.4); }
-  .advice-wait { background: rgba(139,148,158,.15); color: #c9d1d9; border: 1px solid rgba(139,148,158,.3); }
-  .trend { margin-top: 10px; text-align: center; font-size: 13px; color: #8b949e; }
-  button { margin-top: 16px; width: 100%; padding: 12px; background: #238636;
-    color: #fff; border: none; border-radius: 10px; font-size: 15px; font-weight: 600; }
-  button:active { opacity: .7; }
-
-  /* 一週量能表 */
-  .week-row { display: flex; justify-content: space-between; padding: 8px 0;
-    border-bottom: 1px solid #21262d; font-size: 13px; }
-  .week-row:last-child { border-bottom: none; }
-  .week-date { color: #8b949e; width: 32%; }
-  .week-vol { font-weight: 600; width: 34%; text-align: right; }
-  .week-chg { width: 34%; text-align: right; font-weight: 600; }
-  .chg-up { color: #ff7b72; }
-  .chg-down { color: #3fb950; }
-  .chg-flat { color: #8b949e; }
-
-  /* 長條圖 */
-  .chart { display: flex; align-items: flex-end; gap: 6px; height: 120px;
-    padding: 8px 0; margin-top: 8px; }
-  .bar-wrap { flex: 1; display: flex; flex-direction: column;
-    align-items: center; justify-content: flex-end; height: 100%; }
-  .bar { width: 100%; max-width: 28px; border-radius: 4px 4px 0 0;
-    background: #58a6ff; transition: height .4s; min-height: 2px; }
-  .bar.hot { background: #ff7b72; }
-  .bar.cold { background: #3fb950; }
-  .bar-label { font-size: 10px; color: #8b949e; margin-top: 4px; }
+  body { margin:0; background:#0d1117; color:#e6edf3; font-family:-apple-system,"Noto Sans TC",sans-serif; padding:12px; }
+  h1 { font-size:18px; text-align:center; color:#58a6ff; }
+  .panel { background:#161b22; border:1px solid #30363d; border-radius:12px; padding:12px; margin-top:12px; }
+  .row { display:flex; justify-content:space-between; padding:6px 0; font-size:14px; }
+  .label { color:#8b949e; }
+  .value { font-weight:600; }
+  #chart { height:360px; }
+  #volChart { height:140px; }
+  .signal { margin-top:12px; padding:12px; border-radius:10px; text-align:center; font-weight:600; }
+  .buy { background:rgba(248,81,73,.18); color:#ff7b72; }
+  .sell { background:rgba(63,185,80,.18); color:#3fb950; }
+  .wait { background:rgba(139,148,158,.15); color:#c9d1d9; }
+  button { width:100%; padding:12px; margin-top:12px; background:#238636; color:#fff; border:none; border-radius:10px; font-weight:600; }
 </style>
 </head>
 <body>
-  <div class="card">
-    <h1>台股加權指數量能監控</h1>
-    <div class="time" id="time">載入中…</div>
-    <div class="price" id="price">--</div>
+<h1>台股加權指數 量能技術監控</h1>
 
-    <div class="row"><span class="label">當日成交量（億元）</span><span class="value" id="vol">--</span></div>
-    <div class="row"><span class="label">5 日均量</span><span class="value" id="ma5">--</span></div>
-    <div class="row"><span class="label">20 日均量</span><span class="value" id="ma20">--</span></div>
+<div class="panel">
+  <div class="row"><span class="label">加權指數</span><span class="value" id="price">--</span></div>
+  <div class="row"><span class="label">當日成交量</span><span class="value" id="vol">--</span></div>
+  <div class="row"><span class="label">5 日均量</span><span class="value" id="ma5">--</span></div>
+  <div class="row"><span class="label">20 日均量</span><span class="value" id="ma20">--</span></div>
+  <div class="row"><span class="label">MACD</span><span class="value" id="macd">--</span></div>
+  <div class="row"><span class="label">KD (K/D)</span><span class="value" id="kd">--</span></div>
+  <div class="row"><span class="label">RSI(14)</span><span class="value" id="rsi">--</span></div>
+  <div id="signal" class="signal wait">載入中…</div>
+  <button onclick="load()">立即更新</button>
+</div>
 
-    <div class="status flat" id="status">載入中…</div>
-    <div class="trend" id="trend"></div>
-    <div class="advice advice-wait" id="advice">等待資料…</div>
-
-    <h2>一週量能明細</h2>
-    <div id="week-list"></div>
-
-    <h2>近 10 日量能趨勢圖</h2>
-    <div class="chart" id="chart"></div>
-
-    <button onclick="load()">立即更新</button>
-  </div>
+<div class="panel"><div id="chart"></div></div>
+<div class="panel"><div id="volChart"></div></div>
 
 <script>
-async function fetchTWSE() {
-  const url = "https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK?response=json";
-  const res = await fetch(url);
-  const json = await res.json();
-  if (!json.data || json.data.length === 0) throw new Error("no data");
+const chartEl = document.getElementById("chart");
+const volEl = document.getElementById("volChart");
+const chart = LightweightCharts.createChart(chartEl, {
+  layout: { background: { color: "#161b22" }, textColor: "#c9d1d9" },
+  grid: { vertLines: { color: "#21262d" }, horzLines: { color: "#21262d" } },
+  timeScale: { timeVisible: false },
+});
+const candleSeries = chart.addCandlestickSeries();
+const volChart = LightweightCharts.createChart(volEl, {
+  layout: { background: { color: "#161b22" }, textColor: "#c9d1d9" },
+  grid: { vertLines: { color: "#21262d" }, horzLines: { color: "#21262d" } },
+});
+const volSeries = volChart.addHistogramSeries();
 
-  const rows = json.data;
-  const parseNum = s => Number(String(s).replace(/,/g, ""));
-
-  const parsed = rows.map(r => ({
-    date: r[0],
-    amount: parseNum(r[2]),
-    taiex: parseNum(r[4]),
-    change: parseNum(r[5])
-  }));
-
-  const latest = parsed[parsed.length - 1];
-  const prevAmounts = parsed.slice(0, -1).map(x => x.amount);
-  const ma5 = prevAmounts.slice(-5).reduce((a,b)=>a+b,0) / 5;
-  const ma20 = prevAmounts.slice(-20).reduce((a,b)=>a+b,0) / 20;
-
-  return { parsed, latest, ma5, ma20 };
-}
-
-function fmtYi(v) { return (v / 1e8).toFixed(0) + " 億"; }
-
-function advise(d) {
-  const { latest, ma5, ma20 } = d;
-  const vol = latest.amount;
-  const chg = latest.change;
-  const priceUp = chg > 0;
-  const priceDown = chg < 0;
-
-  let statusText = "➖ 量能平穩";
-  let statusClass = "status flat";
-  if (vol > ma5 * 1.5) { statusText = "🔥 爆量（高於 5 日均量 1.5 倍）"; statusClass = "status up"; }
-  else if (vol > ma5) { statusText = "📈 量增（高於 5 日均量）"; statusClass = "status up"; }
-  else if (vol < ma5 * 0.7) { statusText = "📉 量縮（低於 5 日均量 7 成）"; statusClass = "status down"; }
-
-  let adviceText = "觀望：量能無明顯方向";
-  let adviceClass = "advice advice-wait";
-
-  if (vol > ma5 * 1.5) {
-    if (priceUp) { adviceText = "🔥 爆量上漲 → 適合做多（留意追高風險）"; adviceClass = "advice advice-buy"; }
-    else if (priceDown) { adviceText = "⚠️ 爆量下跌 → 適合做空／減碼"; adviceClass = "advice advice-sell"; }
-  } else if (vol < ma5 * 0.7) {
-    if (priceUp) { adviceText = "📉 量縮上漲 → 追多意願弱，宜觀望"; adviceClass = "advice advice-wait"; }
-    else if (priceDown) { adviceText = "📉 量縮下跌 → 賣壓不大，空方宜保守"; adviceClass = "advice advice-wait"; }
-  } else if (vol > ma5 && priceUp) {
-    adviceText = "📈 量增價漲 → 偏多操作"; adviceClass = "advice advice-buy";
-  } else if (vol > ma5 && priceDown) {
-    adviceText = "📉 量增價跌 → 偏空操作"; adviceClass = "advice advice-sell";
+async function fetchOHLC() {
+  const target = "https://query1.finance.yahoo.com/v8/finance/chart/%5ETWII?range=6mo&interval=1d";
+  const proxies = [
+    "https://api.allorigins.win/raw?url=" + encodeURIComponent(target),
+    "https://corsproxy.io/?" + encodeURIComponent(target)
+  ];
+  for (const url of proxies) {
+    try {
+      const res = await fetch(url);
+      const j = await res.json();
+      const r = j.chart?.result?.[0];
+      if (!r) continue;
+      const ts = r.timestamp;
+      const q = r.indicators.quote[0];
+      const data = ts.map((t, i) => ({
+        time: new Date(t * 1000).toISOString().slice(0, 10),
+        open: q.open[i], high: q.high[i], low: q.low[i], close: q.close[i],
+        volume: q.volume[i]
+      })).filter(d => d.close != null);
+      return data;
+    } catch(e) {}
   }
-
-  return { statusText, statusClass, adviceText, adviceClass };
+  throw new Error("無法取得 OHLC 資料");
 }
 
-function renderWeek(d) {
-  const box = document.getElementById("week-list");
-  box.innerHTML = "";
-  const last5 = d.parsed.slice(-5).reverse();
-  last5.forEach(x => {
-    const chgClass = x.change > 0 ? "chg-up" : x.change < 0 ? "chg-down" : "chg-flat";
-    const chgText = (x.change > 0 ? "+" : "") + x.change.toFixed(2);
-    box.innerHTML += `
-      <div class="week-row">
-        <span class="week-date">${x.date}</span>
-        <span class="week-vol">${fmtYi(x.amount)}</span>
-        <span class="week-chg ${chgClass}">${chgText}</span>
-      </div>`;
-  });
+function calcEMA(arr, period) {
+  const k = 2 / (period + 1);
+  const ema = [arr[0]];
+  for (let i = 1; i < arr.length; i++) ema.push(arr[i] * k + ema[i-1] * (1 - k));
+  return ema;
 }
-
-function renderChart(d) {
-  const chart = document.getElementById("chart");
-  chart.innerHTML = "";
-  const last10 = d.parsed.slice(-10);
-  const maxAmt = Math.max(...last10.map(x => x.amount));
-  last10.forEach(x => {
-    const h = maxAmt > 0 ? (x.amount / maxAmt) * 100 : 0;
-    const barClass = x.amount > d.ma5 * 1.5 ? "bar hot" :
-                     x.amount < d.ma5 * 0.7 ? "bar cold" : "bar";
-    chart.innerHTML += `
-      <div class="bar-wrap">
-        <div class="${barClass}" style="height:${h}%"></div>
-        <div class="bar-label">${x.date.slice(3, 6)}</div>
-      </div>`;
-  });
+function calcRSI(closes, period=14) {
+  let gains=0, losses=0;
+  for (let i=1;i<=period;i++){
+    const d=closes[i]-closes[i-1];
+    if(d>=0) gains+=d; else losses-=d;
+  }
+  let rs = gains / (losses || 1e-9);
+  return 100 - 100/(1+rs);
+}
+function calcKD(highs, lows, closes, n=9) {
+  let k=50, d=50;
+  for (let i=n-1;i<closes.length;i++){
+    const hh = Math.max(...highs.slice(i-n+1,i+1));
+    const ll = Math.min(...lows.slice(i-n+1,i+1));
+    const rsv = ((closes[i]-ll)/((hh-ll)||1e-9))*100;
+    k = k*2/3 + rsv/3;
+    d = d*2/3 + k/3;
+  }
+  return {k, d};
 }
 
 async function load() {
-  document.getElementById("time").textContent = "更新中…";
+  document.getElementById("signal").textContent = "載入中…";
   try {
-    const d = await fetchTWSE();
-    const adv = advise(d);
+    const data = await fetchOHLC();
+    const closes = data.map(d=>d.close);
+    const highs = data.map(d=>d.high);
+    const lows = data.map(d=>d.low);
+    const volumes = data.map(d=>d.volume);
 
-    document.getElementById("time").textContent = "資料日期：" + d.latest.date + "（TWSE 官方）";
-    document.getElementById("price").textContent = d.latest.taiex.toLocaleString("zh-TW", {minimumFractionDigits:2});
-    document.getElementById("vol").textContent = fmtYi(d.latest.amount);
-    document.getElementById("ma5").textContent = fmtYi(d.ma5);
-    document.getElementById("ma20").textContent = fmtYi(d.ma20);
+    candleSeries.setData(data.map(d=>({time:d.time,open:d.open,high:d.high,low:d.low,close:d.close})));
+    volSeries.setData(data.map(d=>({time:d.time,value:d.volume,color:d.close>=d.open?"#ff7b72":"#3fb950"})));
+    chart.timeScale().fitContent();
+    volChart.timeScale().fitContent();
 
-    const st = document.getElementById("status");
-    st.textContent = adv.statusText;
-    st.className = adv.statusClass;
+    const latest = data[data.length-1];
+    const prevVols = volumes.slice(0,-1);
+    const ma5 = prevVols.slice(-5).reduce((a,b)=>a+b,0)/5;
+    const ma20 = prevVols.slice(-20).reduce((a,b)=>a+b,0)/20;
 
-    document.getElementById("trend").textContent = d.ma5 > d.ma20
-      ? "5 日均量 > 20 日均量（量能偏多）"
-      : "5 日均量 < 20 日均量（量能偏空）";
+    const ema12 = calcEMA(closes,12), ema26 = calcEMA(closes,26);
+    const macd = ema12[ema12.length-1] - ema26[ema26.length-1];
+    const rsi = calcRSI(closes);
+    const kd = calcKD(highs,lows,closes);
 
-    const advEl = document.getElementById("advice");
-    advEl.textContent = adv.adviceText;
-    advEl.className = adv.adviceClass;
+    document.getElementById("price").textContent = latest.close.toLocaleString("zh-TW",{minimumFractionDigits:2});
+    document.getElementById("vol").textContent = fmt(latest.volume);
+    document.getElementById("ma5").textContent = fmt(ma5);
+    document.getElementById("ma20").textContent = fmt(ma20);
+    document.getElementById("macd").textContent = macd.toFixed(2);
+    document.getElementById("kd").textContent = kd.k.toFixed(1)+" / "+kd.d.toFixed(1);
+    document.getElementById("rsi").textContent = rsi.toFixed(1);
 
-    renderWeek(d);
-    renderChart(d);
-  } catch (e) {
-    document.getElementById("time").textContent = "取得資料失敗：" + e.message;
+    let sig = "觀望";
+    let cls = "signal wait";
+    const volHot = latest.volume > ma5 * 1.5;
+    const volCold = latest.volume < ma5 * 0.7;
+    const priceUp = latest.close > data[data.length-2].close;
+    if (volHot && priceUp && rsi < 70) { sig="🔥 爆量上漲 → 偏多（留意過熱）"; cls="signal buy"; }
+    else if (volHot && !priceUp) { sig="⚠️ 爆量下跌 → 偏空／減碼"; cls="signal sell"; }
+    else if (!volCold && priceUp && macd>0) { sig="📈 量增價漲且 MACD 偏多 → 偏多"; cls="signal buy"; }
+    else if (!volCold && !priceUp && macd<0) { sig="📉 量增價跌且 MACD 偏空 → 偏空"; cls="signal sell"; }
+    else if (volCold) { sig="📉 量縮 → 觀望"; cls="signal wait"; }
+
+    const s = document.getElementById("signal");
+    s.textContent = sig; s.className = cls;
+  } catch(e) {
+    document.getElementById("signal").textContent = "取得資料失敗：" + e.message;
   }
 }
-
+function fmt(v){return v>=1e8?(v/1e8).toFixed(0)+" 億":(v/1e6).toFixed(0)+" 百萬";}
 load();
-setInterval(load, 60000);
 </script>
 </body>
 </html>
