@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#0d1117">
+<title>台股加權指數量能監控</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, "Noto Sans TC", sans-serif;
+    background: #0d1117; color: #e6edf3; min-height: 100vh;
+    display: flex; flex-direction: column; align-items: center; padding: 16px; }
+  .card { width: 100%; max-width: 420px; background: #161b22;
+    border: 1px solid #30363d; border-radius: 16px; padding: 20px; margin-top: 12px; }
+  h1 { font-size: 18px; text-align: center; color: #58a6ff; margin-bottom: 4px; }
+  .time { text-align: center; font-size: 12px; color: #8b949e; margin-bottom: 16px; }
+  .price { font-size: 36px; font-weight: 700; text-align: center; margin: 8px 0; }
+  .row { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #21262d; }
+  .row:last-child { border-bottom: none; }
+  .label { color: #8b949e; font-size: 14px; }
+  .value { font-weight: 600; font-size: 14px; }
+  .status { margin-top: 16px; padding: 14px; border-radius: 12px;
+    text-align: center; font-weight: 600; font-size: 15px; }
+  .up { background: rgba(248,81,73,.15); color: #ff7b72; }
+  .down { background: rgba(63,185,80,.15); color: #3fb950; }
+  .flat { background: rgba(139,148,158,.15); color: #8b949e; }
+  .trend { margin-top: 10px; text-align: center; font-size: 13px; color: #8b949e; }
+  button { margin-top: 16px; width: 100%; padding: 12px; background: #238636;
+    color: #fff; border: none; border-radius: 10px; font-size: 15px; font-weight: 600; }
+  button:active { opacity: .7; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>台股加權指數量能監控</h1>
+    <div class="time" id="time">載入中…</div>
+    <div class="price" id="price">--</div>
+    <div class="row"><span class="label">當日成交量</span><span class="value" id="vol">--</span></div>
+    <div class="row"><span class="label">5 日均量</span><span class="value" id="ma5">--</span></div>
+    <div class="row"><span class="label">20 日均量</span><span class="value" id="ma20">--</span></div>
+    <div class="status flat" id="status">載入中…</div>
+    <div class="trend" id="trend"></div>
+    <button onclick="load()">立即更新</button>
+  </div>
+<script>
+function fmt(v) {
+  if (v >= 1e9) return (v/1e9).toFixed(2) + "B";
+  if (v >= 1e6) return (v/1e6).toFixed(2) + "M";
+  if (v >= 1e3) return (v/1e3).toFixed(2) + "K";
+  return Math.round(v).toString();
+}
+async function load() {
+  document.getElementById("time").textContent = "更新中…";
+  try {
+    const url = "https://query1.finance.yahoo.com/v8/finance/chart/%5ETWII?range=30d&interval=1d";
+    const res = await fetch(url);
+    const json = await res.json();
+    const r = json.chart.result[0];
+    const closes = r.indicators.quote[0].close;
+    const vols = r.indicators.quote[0].volume;
+    const n = vols.length;
+    const price = closes[n-1];
+    const vol = vols[n-1];
+    const prevVols = vols.slice(0, n-1);
+    const ma5 = prevVols.slice(-5).reduce((a,b)=>a+b,0) / 5;
+    const ma20 = prevVols.slice(-20).reduce((a,b)=>a+b,0) / 20;
+    document.getElementById("time").textContent = new Date().toLocaleString("zh-TW");
+    document.getElementById("price").textContent = price.toLocaleString("zh-TW", {minimumFractionDigits:2});
+    document.getElementById("vol").textContent = fmt(vol);
+    document.getElementById("ma5").textContent = fmt(ma5);
+    document.getElementById("ma20").textContent = fmt(ma20);
+    const st = document.getElementById("status");
+    if (vol > ma5 * 1.5) { st.textContent = "🔥 爆量 (高於 5 日均量 1.5 倍)"; st.className = "status up"; }
+    else if (vol > ma5) { st.textContent = "📈 量增 (高於 5 日均量)"; st.className = "status up"; }
+    else if (vol < ma5 * 0.7) { st.textContent = "📉 量縮 (低於 5 日均量 7 成)"; st.className = "status down"; }
+    else { st.textContent = "➖ 量能平穩"; st.className = "status flat"; }
+    document.getElementById("trend").textContent = ma5 > ma20
+      ? "5 日均量 > 20 日均量 (量能偏多)"
+      : "5 日均量 < 20 日均量 (量能偏空)";
+  } catch (e) {
+    document.getElementById("time").textContent = "取得資料失敗，請檢查網路";
+  }
+}
+load();
+setInterval(load, 60000);
+</script>
+</body>
+</html>
