@@ -4,27 +4,30 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>台股加權指數 量能技術監控</title>
-<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
 <style>
-  body { margin:0; background:#0d1117; color:#e6edf3; font-family:-apple-system,"Noto Sans TC",sans-serif; padding:12px; }
-  h1 { font-size:18px; text-align:center; color:#58a6ff; }
-  .panel { background:#161b22; border:1px solid #30363d; border-radius:12px; padding:12px; margin-top:12px; }
-  .row { display:flex; justify-content:space-between; padding:6px 0; font-size:14px; }
-  .label { color:#8b949e; }
-  .value { font-weight:600; }
-  #chart { height:360px; }
-  #volChart { height:140px; }
-  .signal { margin-top:12px; padding:12px; border-radius:10px; text-align:center; font-weight:600; }
-  .buy { background:rgba(248,81,73,.18); color:#ff7b72; }
-  .sell { background:rgba(63,185,80,.18); color:#3fb950; }
-  .wait { background:rgba(139,148,158,.15); color:#c9d1d9; }
-  button { width:100%; padding:12px; margin-top:12px; background:#238636; color:#fff; border:none; border-radius:10px; font-weight:600; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, "Noto Sans TC", sans-serif;
+    background: #0d1117; color: #e6edf3; padding: 12px; }
+  h1 { font-size: 18px; text-align: center; color: #58a6ff; margin-bottom: 12px; }
+  .panel { background: #161b22; border: 1px solid #30363d; border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+  .row { display: flex; justify-content: space-between; padding: 6px 0; font-size: 14px; }
+  .label { color: #8b949e; }
+  .value { font-weight: 600; }
+  .signal { margin-top: 12px; padding: 12px; border-radius: 10px; text-align: center; font-weight: 600; font-size: 14px; }
+  .buy { background: rgba(248,81,73,.18); color: #ff7b72; }
+  .sell { background: rgba(63,185,80,.18); color: #3fb950; }
+  .wait { background: rgba(139,148,158,.15); color: #c9d1d9; }
+  button { width: 100%; padding: 12px; margin-top: 12px; background: #238636; color: #fff; border: none; border-radius: 10px; font-weight: 600; font-size: 15px; }
+  h2 { font-size: 14px; color: #8b949e; margin-bottom: 8px; }
+  .chart-wrap { overflow-x: auto; }
+  canvas { display: block; }
 </style>
 </head>
 <body>
 <h1>台股加權指數 量能技術監控</h1>
 
 <div class="panel">
+  <div class="row"><span class="label">資料日期</span><span class="value" id="date">--</span></div>
   <div class="row"><span class="label">加權指數</span><span class="value" id="price">--</span></div>
   <div class="row"><span class="label">當日成交量</span><span class="value" id="vol">--</span></div>
   <div class="row"><span class="label">5 日均量</span><span class="value" id="ma5">--</span></div>
@@ -36,48 +39,33 @@
   <button onclick="load()">立即更新</button>
 </div>
 
-<div class="panel"><div id="chart"></div></div>
-<div class="panel"><div id="volChart"></div></div>
+<div class="panel">
+  <h2>K 線圖（近 60 日）</h2>
+  <div class="chart-wrap"><canvas id="kline" width="900" height="300"></canvas></div>
+</div>
+
+<div class="panel">
+  <h2>成交量（近 60 日）</h2>
+  <div class="chart-wrap"><canvas id="volchart" width="900" height="160"></canvas></div>
+</div>
 
 <script>
-const chartEl = document.getElementById("chart");
-const volEl = document.getElementById("volChart");
-const chart = LightweightCharts.createChart(chartEl, {
-  layout: { background: { color: "#161b22" }, textColor: "#c9d1d9" },
-  grid: { vertLines: { color: "#21262d" }, horzLines: { color: "#21262d" } },
-  timeScale: { timeVisible: false },
-});
-const candleSeries = chart.addCandlestickSeries();
-const volChart = LightweightCharts.createChart(volEl, {
-  layout: { background: { color: "#161b22" }, textColor: "#c9d1d9" },
-  grid: { vertLines: { color: "#21262d" }, horzLines: { color: "#21262d" } },
-});
-const volSeries = volChart.addHistogramSeries();
-
-async function fetchOHLC() {
-  const target = "https://query1.finance.yahoo.com/v8/finance/chart/%5ETWII?range=6mo&interval=1d";
-  const proxies = [
-    "https://api.allorigins.win/raw?url=" + encodeURIComponent(target),
-    "https://corsproxy.io/?" + encodeURIComponent(target)
-  ];
-  for (const url of proxies) {
-    try {
-      const res = await fetch(url);
-      const j = await res.json();
-      const r = j.chart?.result?.[0];
-      if (!r) continue;
-      const ts = r.timestamp;
-      const q = r.indicators.quote[0];
-      const data = ts.map((t, i) => ({
-        time: new Date(t * 1000).toISOString().slice(0, 10),
-        open: q.open[i], high: q.high[i], low: q.low[i], close: q.close[i],
-        volume: q.volume[i]
-      })).filter(d => d.close != null);
-      return data;
-    } catch(e) {}
-  }
-  throw new Error("無法取得 OHLC 資料");
+async function fetchTWSE() {
+  const url = "https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK?response=json";
+  const res = await fetch(url);
+  const json = await res.json();
+  if (!json.data || json.data.length === 0) throw new Error("no data");
+  const parseNum = s => Number(String(s).replace(/,/g, ""));
+  return json.data.slice(-60).map(r => ({
+    date: r[0],
+    volume: parseNum(r[1]),
+    amount: parseNum(r[2]),
+    taiex: parseNum(r[4]),
+    change: parseNum(r[5])
+  }));
 }
+
+function fmtYi(v) { return (v / 1e8).toFixed(0) + " 億"; }
 
 function calcEMA(arr, period) {
   const k = 2 / (period + 1);
@@ -91,14 +79,14 @@ function calcRSI(closes, period=14) {
     const d=closes[i]-closes[i-1];
     if(d>=0) gains+=d; else losses-=d;
   }
-  let rs = gains / (losses || 1e-9);
+  const rs = gains / (losses || 1e-9);
   return 100 - 100/(1+rs);
 }
-function calcKD(highs, lows, closes, n=9) {
+function calcKD(closes, n=9) {
   let k=50, d=50;
   for (let i=n-1;i<closes.length;i++){
-    const hh = Math.max(...highs.slice(i-n+1,i+1));
-    const ll = Math.min(...lows.slice(i-n+1,i+1));
+    const hh = Math.max(...closes.slice(i-n+1,i+1));
+    const ll = Math.min(...closes.slice(i-n+1,i+1));
     const rsv = ((closes[i]-ll)/((hh-ll)||1e-9))*100;
     k = k*2/3 + rsv/3;
     d = d*2/3 + k/3;
@@ -106,56 +94,95 @@ function calcKD(highs, lows, closes, n=9) {
   return {k, d};
 }
 
+function drawKline(data) {
+  const c = document.getElementById("kline");
+  const ctx = c.getContext("2d");
+  ctx.clearRect(0,0,c.width,c.height);
+  const pad = 30;
+  const prices = data.flatMap(d=>[d.taiex]);
+  const max = Math.max(...prices), min = Math.min(...prices);
+  const w = (c.width - pad*2) / data.length;
+  const y = p => c.height - pad - ((p - min)/(max - min || 1)) * (c.height - pad*2);
+
+  data.forEach((d, i) => {
+    const prev = i>0 ? data[i-1].taiex : d.taiex;
+    const up = d.taiex >= prev;
+    ctx.fillStyle = up ? "#ff7b72" : "#3fb950";
+    const x = pad + i*w;
+    const y1 = y(prev), y2 = y(d.taiex);
+    ctx.fillRect(x+w*0.2, Math.min(y1,y2), w*0.6, Math.abs(y2-y1)||2);
+  });
+  ctx.fillStyle = "#8b949e";
+  ctx.font = "10px sans-serif";
+  ctx.fillText(max.toFixed(0), 2, pad);
+  ctx.fillText(min.toFixed(0), 2, c.height-pad);
+  ctx.fillText(data[0].date, pad, c.height-8);
+  ctx.fillText(data[data.length-1].date, c.width-80, c.height-8);
+}
+
+function drawVolume(data, ma5) {
+  const c = document.getElementById("volchart");
+  const ctx = c.getContext("2d");
+  ctx.clearRect(0,0,c.width,c.height);
+  const pad = 30;
+  const max = Math.max(...data.map(d=>d.amount));
+  const w = (c.width - pad*2) / data.length;
+  data.forEach((d, i) => {
+    const h = (d.amount / max) * (c.height - pad*2);
+    const x = pad + i*w;
+    const color = d.amount > ma5*1.5 ? "#ff7b72" : d.amount < ma5*0.7 ? "#3fb950" : "#58a6ff";
+    ctx.fillStyle = color;
+    ctx.fillRect(x+w*0.15, c.height-pad-h, w*0.7, h);
+  });
+  ctx.fillStyle = "#8b949e";
+  ctx.font = "10px sans-serif";
+  ctx.fillText("最大 "+fmtYi(max), 2, pad);
+}
+
 async function load() {
   document.getElementById("signal").textContent = "載入中…";
   try {
-    const data = await fetchOHLC();
-    const closes = data.map(d=>d.close);
-    const highs = data.map(d=>d.high);
-    const lows = data.map(d=>d.low);
-    const volumes = data.map(d=>d.volume);
-
-    candleSeries.setData(data.map(d=>({time:d.time,open:d.open,high:d.high,low:d.low,close:d.close})));
-    volSeries.setData(data.map(d=>({time:d.time,value:d.volume,color:d.close>=d.open?"#ff7b72":"#3fb950"})));
-    chart.timeScale().fitContent();
-    volChart.timeScale().fitContent();
-
+    const data = await fetchTWSE();
     const latest = data[data.length-1];
-    const prevVols = volumes.slice(0,-1);
-    const ma5 = prevVols.slice(-5).reduce((a,b)=>a+b,0)/5;
-    const ma20 = prevVols.slice(-20).reduce((a,b)=>a+b,0)/20;
+    const closes = data.map(d=>d.taiex);
+    const amounts = data.map(d=>d.amount);
+    const prevAmounts = amounts.slice(0,-1);
+    const ma5 = prevAmounts.slice(-5).reduce((a,b)=>a+b,0)/5;
+    const ma20 = prevAmounts.slice(-20).reduce((a,b)=>a+b,0)/20;
 
     const ema12 = calcEMA(closes,12), ema26 = calcEMA(closes,26);
     const macd = ema12[ema12.length-1] - ema26[ema26.length-1];
     const rsi = calcRSI(closes);
-    const kd = calcKD(highs,lows,closes);
+    const kd = calcKD(closes);
 
-    document.getElementById("price").textContent = latest.close.toLocaleString("zh-TW",{minimumFractionDigits:2});
-    document.getElementById("vol").textContent = fmt(latest.volume);
-    document.getElementById("ma5").textContent = fmt(ma5);
-    document.getElementById("ma20").textContent = fmt(ma20);
+    document.getElementById("date").textContent = latest.date;
+    document.getElementById("price").textContent = latest.taiex.toLocaleString("zh-TW",{minimumFractionDigits:2});
+    document.getElementById("vol").textContent = fmtYi(latest.amount);
+    document.getElementById("ma5").textContent = fmtYi(ma5);
+    document.getElementById("ma20").textContent = fmtYi(ma20);
     document.getElementById("macd").textContent = macd.toFixed(2);
     document.getElementById("kd").textContent = kd.k.toFixed(1)+" / "+kd.d.toFixed(1);
     document.getElementById("rsi").textContent = rsi.toFixed(1);
 
-    let sig = "觀望";
-    let cls = "signal wait";
-    const volHot = latest.volume > ma5 * 1.5;
-    const volCold = latest.volume < ma5 * 0.7;
-    const priceUp = latest.close > data[data.length-2].close;
-    if (volHot && priceUp && rsi < 70) { sig="🔥 爆量上漲 → 偏多（留意過熱）"; cls="signal buy"; }
-    else if (volHot && !priceUp) { sig="⚠️ 爆量下跌 → 偏空／減碼"; cls="signal sell"; }
-    else if (!volCold && priceUp && macd>0) { sig="📈 量增價漲且 MACD 偏多 → 偏多"; cls="signal buy"; }
-    else if (!volCold && !priceUp && macd<0) { sig="📉 量增價跌且 MACD 偏空 → 偏空"; cls="signal sell"; }
-    else if (volCold) { sig="📉 量縮 → 觀望"; cls="signal wait"; }
+    let sig = "觀望：量能無明顯方向", cls = "signal wait";
+    const volHot = latest.amount > ma5 * 1.5;
+    const volCold = latest.amount < ma5 * 0.7;
+    const priceUp = latest.change > 0;
+    if (volHot && priceUp) { sig = "🔥 爆量上漲 → 偏多（留意過熱）"; cls = "signal buy"; }
+    else if (volHot && !priceUp) { sig = "⚠️ 爆量下跌 → 偏空／減碼"; cls = "signal sell"; }
+    else if (latest.amount > ma5 && priceUp && macd>0) { sig = "📈 量增價漲且 MACD 偏多 → 偏多"; cls = "signal buy"; }
+    else if (latest.amount > ma5 && !priceUp && macd<0) { sig = "📉 量增價跌且 MACD 偏空 → 偏空"; cls = "signal sell"; }
+    else if (volCold) { sig = "📉 量縮 → 觀望"; cls = "signal wait"; }
 
     const s = document.getElementById("signal");
     s.textContent = sig; s.className = cls;
+
+    drawKline(data);
+    drawVolume(data, ma5);
   } catch(e) {
     document.getElementById("signal").textContent = "取得資料失敗：" + e.message;
   }
 }
-function fmt(v){return v>=1e8?(v/1e8).toFixed(0)+" 億":(v/1e6).toFixed(0)+" 百萬";}
 load();
 </script>
 </body>
