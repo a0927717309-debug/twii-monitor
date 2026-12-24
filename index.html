@@ -19,70 +19,94 @@
   button { width: 100%; padding: 12px; background: #238636; color: #fff;
     border: none; border-radius: 10px; font-weight: 600; font-size: 15px; margin-bottom: 12px; }
   #msg { text-align: center; font-size: 13px; color: #8b949e; margin-bottom: 10px; }
+
+  .ma-table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
+  .ma-table th, .ma-table td { padding: 6px 4px; border-bottom: 1px solid #21262d; text-align: right; }
+  .ma-table th:first-child, .ma-table td:first-child { text-align: left; }
+  .ma-table th { color: #8b949e; font-weight: 500; }
+  .ma-val { font-weight: 700; }
 </style>
 </head>
 <body>
 <h1>台股加權指數 年 K 棒</h1>
-<div class="sub">1988 年至今 ｜ 均線：5、10、20、60、120、200 日</div>
+<div class="sub">1988 年至今 ｜ 2026 年以 1～12 月資料即時彙整</div>
 <button onclick="load()">立即更新</button>
 <div id="msg">載入中…</div>
 
 <div class="panel">
   <div id="chart"></div>
   <div class="legend">
-    <span><i class="dot" style="background:#f0b90b"></i>5 日</span>
-    <span><i class="dot" style="background:#ff7b72"></i>10 日</span>
-    <span><i class="dot" style="background:#58a6ff"></i>20 日</span>
-    <span><i class="dot" style="background:#3fb950"></i>60 日</span>
-    <span><i class="dot" style="background:#bc8cff"></i>120 日</span>
-    <span><i class="dot" style="background:#ff9bce"></i>200 日</span>
+    <span><i class="dot" style="background:#f0b90b"></i>5 年均線</span>
+    <span><i class="dot" style="background:#ff7b72"></i>10 年均線</span>
+    <span><i class="dot" style="background:#58a6ff"></i>20 年均線</span>
+    <span><i class="dot" style="background:#3fb950"></i>60 年均線</span>
+    <span><i class="dot" style="background:#bc8cff"></i>120 年均線</span>
+    <span><i class="dot" style="background:#ff9bce"></i>200 年均線</span>
   </div>
 </div>
 
+<div class="panel">
+  <h2 style="font-size:14px;color:#8b949e;margin-bottom:8px;">最新均線數值</h2>
+  <table class="ma-table">
+    <thead><tr><th>均線</th><th>數值</th><th>與現價差</th></tr></thead>
+    <tbody id="ma-values"></tbody>
+  </table>
+</div>
+
 <script>
-// 用 TWSE 官方「發行量加權股價指數」歷史資料（月報表）
-async function fetchTWIIYearly() {
-  const results = [];
-  const now = new Date();
-  const startYear = 1988;
+const MA_PERIODS = [5, 10, 20, 60, 120, 200];
+const MA_COLORS = {5:"#f0b90b",10:"#ff7b72",20:"#58a6ff",60:"#3fb950",120:"#bc8cff",200:"#ff9bce"};
 
-  // 逐年抓取該年 12 個月資料（TWSE 有年報表 API 較快，但為穩定起見用月報表彙整）
-  const years = [];
-  for (let y = startYear; y <= now.getFullYear(); y++) years.push(y);
+function parseNum(s) { return Number(String(s).replace(/,/g, "")); }
 
-  for (const y of years) {
-    const url = `https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK?date=${y}0101&response=json`;
-    try {
-      const res = await fetch(url);
-      const json = await res.json();
-      if (!json.data || json.data.length === 0) continue;
-
-      const parseNum = s => Number(String(s).replace(/,/g, ""));
-      const rows = json.data.map(r => ({
-        date: r[0],
-        taiex: parseNum(r[4])
-      })).filter(r => r.taiex > 0);
-
-      if (rows.length === 0) continue;
-
-      const open = rows[0].taiex;
-      const close = rows[rows.length - 1].taiex;
-      const high = Math.max(...rows.map(r => r.taiex));
-      const low = Math.min(...rows.map(r => r.taiex));
-
-      results.push({
-        time: y + "-01-01",
-        year: y,
-        open, high, low, close
-      });
-    } catch(e) {}
-  }
-
-  if (results.length === 0) throw new Error("無法取得 TWSE 資料");
-  return results;
+// 抓「發行量加權股價指數」的月報表（MI_5MINS_HIST）
+async function fetchMonthIndex(year, month) {
+  const y = year;
+  const m = String(month).padStart(2, "0");
+  const url = `https://www.twse.com.tw/rwd/zh/afterTrading/MI_5MINS_HIST?date=${y}${m}01&response=json`;
+  const res = await fetch(url);
+  const json = await res.json();
+  if (!json.data) return [];
+  return json.data.map(r => ({
+    date: r[0],
+    open: parseNum(r[1]),
+    high: parseNum(r[2]),
+    low: parseNum(r[3]),
+    close: parseNum(r[4])
+  })).filter(r => r.close > 0);
 }
 
-// 因 TWSE FMTQIK 只有收盤指數，以下用年收盤價近似計算「年均線」
+async function fetchYearly() {
+  const now = new Date();
+  const startYear = 1988;
+  const endYear = now.getFullYear();
+  const endMonth = now.getMonth() + 1;
+
+  const yearly = [];
+
+  for (let y = startYear; y <= endYear; y++) {
+    let months = [];
+    const maxM = (y === endYear) ? endMonth : 12;
+    for (let m = 1; m <= maxM; m++) {
+      try {
+        const data = await fetchMonthIndex(y, m);
+        months = months.concat(data);
+      } catch(e) {}
+    }
+    if (months.length === 0) continue;
+
+    yearly.push({
+      time: y + "-01-01",
+      year: y,
+      open: months[0].open,
+      high: Math.max(...months.map(m => m.high)),
+      low: Math.min(...months.map(m => m.low)),
+      close: months[months.length - 1].close
+    });
+  }
+  return yearly;
+}
+
 function calcMA(data, period) {
   const res = [];
   for (let i = 0; i < data.length; i++) {
@@ -95,9 +119,9 @@ function calcMA(data, period) {
 }
 
 async function load() {
-  document.getElementById("msg").textContent = "載入中，TWSE 逐年抓取需 20–40 秒…";
+  document.getElementById("msg").textContent = "載入中，TWSE 逐年抓取需 1～2 分鐘…";
   try {
-    const data = await fetchTWIIYearly();
+    const data = await fetchYearly();
     const chartEl = document.getElementById("chart");
     chartEl.innerHTML = "";
 
@@ -117,23 +141,36 @@ async function load() {
       time: d.time, open: d.open, high: d.high, low: d.low, close: d.close
     })));
 
-    const colors = {
-      5: "#f0b90b", 10: "#ff7b72", 20: "#58a6ff",
-      60: "#3fb950", 120: "#bc8cff", 200: "#ff9bce"
-    };
-
-    [5, 10, 20, 60, 120, 200].forEach(p => {
+    const maValues = {};
+    MA_PERIODS.forEach(p => {
       const ma = calcMA(data, p);
       if (ma.length === 0) return;
       const line = chart.addLineSeries({
-        color: colors[p], lineWidth: 2, priceLineVisible: false
+        color: MA_COLORS[p], lineWidth: 2, priceLineVisible: false
       });
       line.setData(ma);
+      maValues[p] = ma[ma.length - 1].value;
     });
 
     chart.timeScale().fitContent();
+
+    const latestClose = data[data.length - 1].close;
+    const tbody = document.getElementById("ma-values");
+    tbody.innerHTML = MA_PERIODS.map(p => {
+      const v = maValues[p];
+      if (v == null) return `<tr><td>${p} 年均線</td><td>--</td><td>資料不足</td></tr>`;
+      const diff = latestClose - v;
+      const diffPct = (diff / v) * 100;
+      const cls = diff >= 0 ? "up" : "down";
+      return `<tr>
+        <td>${p} 年均線</td>
+        <td class="ma-val">${v.toFixed(2)}</td>
+        <td class="${cls}">${diff>=0?"+":""}${diff.toFixed(2)} (${diffPct.toFixed(2)}%)</td>
+      </tr>`;
+    }).join("");
+
     document.getElementById("msg").textContent =
-      `已載入 ${data.length} 年（${data[0].year}–${data[data.length-1].year}），六條均線皆為「年」計算`;
+      `已載入 ${data.length} 年（${data[0].year}–${data[data.length-1].year}）`;
   } catch(e) {
     document.getElementById("msg").textContent = "取得資料失敗：" + e.message;
   }
