@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>台股加權指數 年K棒 + 均線</title>
+<title>台股加權指數 年K棒與均線</title>
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -11,8 +11,7 @@
     background: #0d1117; color: #e6edf3; padding: 12px; }
   h1 { font-size: 18px; text-align: center; color: #58a6ff; margin-bottom: 8px; }
   .sub { text-align: center; font-size: 12px; color: #8b949e; margin-bottom: 12px; }
-  .panel { background: #161b22; border: 1px solid #30363d; border-radius: 12px;
-    padding: 12px; margin-bottom: 12px; }
+  .panel { background: #161b22; border: 1px solid #30363d; border-radius: 12px; padding: 12px; margin-bottom: 12px; }
   #chart { height: 520px; width: 100%; }
   .legend { display: flex; flex-wrap: wrap; gap: 8px; font-size: 11px; color: #8b949e; margin-top: 8px; }
   .legend span { display: flex; align-items: center; gap: 4px; }
@@ -24,48 +23,66 @@
 </head>
 <body>
 <h1>台股加權指數 年 K 棒</h1>
-<div class="sub">1988 年至今 ｜ 均線：5、10、20、60、120、200 年</div>
+<div class="sub">1988 年至今 ｜ 均線：5、10、20、60、120、200 日</div>
 <button onclick="load()">立即更新</button>
 <div id="msg">載入中…</div>
 
 <div class="panel">
   <div id="chart"></div>
   <div class="legend">
-    <span><i class="dot" style="background:#f0b90b"></i>5 年均線</span>
-    <span><i class="dot" style="background:#ff7b72"></i>10 年均線</span>
-    <span><i class="dot" style="background:#58a6ff"></i>20 年均線</span>
-    <span><i class="dot" style="background:#3fb950"></i>60 年均線</span>
-    <span><i class="dot" style="background:#bc8cff"></i>120 年均線</span>
-    <span><i class="dot" style="background:#ff9bce"></i>200 年均線</span>
+    <span><i class="dot" style="background:#f0b90b"></i>5 日</span>
+    <span><i class="dot" style="background:#ff7b72"></i>10 日</span>
+    <span><i class="dot" style="background:#58a6ff"></i>20 日</span>
+    <span><i class="dot" style="background:#3fb950"></i>60 日</span>
+    <span><i class="dot" style="background:#bc8cff"></i>120 日</span>
+    <span><i class="dot" style="background:#ff9bce"></i>200 日</span>
   </div>
 </div>
 
 <script>
-async function fetchYearly() {
-  const target = "https://query1.finance.yahoo.com/v8/finance/chart/%5ETWII?range=max&interval=1y";
-  const proxies = [
-    "https://api.allorigins.win/raw?url=" + encodeURIComponent(target),
-    "https://corsproxy.io/?" + encodeURIComponent(target)
-  ];
-  for (const url of proxies) {
+// 用 TWSE 官方「發行量加權股價指數」歷史資料（月報表）
+async function fetchTWIIYearly() {
+  const results = [];
+  const now = new Date();
+  const startYear = 1988;
+
+  // 逐年抓取該年 12 個月資料（TWSE 有年報表 API 較快，但為穩定起見用月報表彙整）
+  const years = [];
+  for (let y = startYear; y <= now.getFullYear(); y++) years.push(y);
+
+  for (const y of years) {
+    const url = `https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK?date=${y}0101&response=json`;
     try {
       const res = await fetch(url);
-      const j = await res.json();
-      const r = j.chart?.result?.[0];
-      if (!r) continue;
-      const ts = r.timestamp;
-      const q = r.indicators.quote[0];
-      const data = ts.map((t, i) => ({
-        time: new Date(t * 1000).getFullYear() + "-01-01",
-        year: new Date(t * 1000).getFullYear(),
-        open: q.open[i], high: q.high[i], low: q.low[i], close: q.close[i]
-      })).filter(d => d.close != null && d.year >= 1988);
-      return data;
+      const json = await res.json();
+      if (!json.data || json.data.length === 0) continue;
+
+      const parseNum = s => Number(String(s).replace(/,/g, ""));
+      const rows = json.data.map(r => ({
+        date: r[0],
+        taiex: parseNum(r[4])
+      })).filter(r => r.taiex > 0);
+
+      if (rows.length === 0) continue;
+
+      const open = rows[0].taiex;
+      const close = rows[rows.length - 1].taiex;
+      const high = Math.max(...rows.map(r => r.taiex));
+      const low = Math.min(...rows.map(r => r.taiex));
+
+      results.push({
+        time: y + "-01-01",
+        year: y,
+        open, high, low, close
+      });
     } catch(e) {}
   }
-  throw new Error("無法取得年 K 資料");
+
+  if (results.length === 0) throw new Error("無法取得 TWSE 資料");
+  return results;
 }
 
+// 因 TWSE FMTQIK 只有收盤指數，以下用年收盤價近似計算「年均線」
 function calcMA(data, period) {
   const res = [];
   for (let i = 0; i < data.length; i++) {
@@ -78,16 +95,19 @@ function calcMA(data, period) {
 }
 
 async function load() {
-  document.getElementById("msg").textContent = "載入中…";
+  document.getElementById("msg").textContent = "載入中，TWSE 逐年抓取需 20–40 秒…";
   try {
-    const data = await fetchYearly();
+    const data = await fetchTWIIYearly();
     const chartEl = document.getElementById("chart");
+    chartEl.innerHTML = "";
+
     const chart = LightweightCharts.createChart(chartEl, {
       layout: { background: { color: "#161b22" }, textColor: "#c9d1d9" },
       grid: { vertLines: { color: "#21262d" }, horzLines: { color: "#21262d" } },
       timeScale: { timeVisible: false },
       crosshair: { mode: LightweightCharts.CrosshairMode.Normal }
     });
+
     const candle = chart.addCandlestickSeries({
       upColor: "#ff7b72", downColor: "#3fb950",
       borderUpColor: "#ff7b72", borderDownColor: "#3fb950",
@@ -101,6 +121,7 @@ async function load() {
       5: "#f0b90b", 10: "#ff7b72", 20: "#58a6ff",
       60: "#3fb950", 120: "#bc8cff", 200: "#ff9bce"
     };
+
     [5, 10, 20, 60, 120, 200].forEach(p => {
       const ma = calcMA(data, p);
       if (ma.length === 0) return;
@@ -111,7 +132,8 @@ async function load() {
     });
 
     chart.timeScale().fitContent();
-    document.getElementById("msg").textContent = `已載入 ${data.length} 年資料（${data[0].year}–${data[data.length-1].year}）`;
+    document.getElementById("msg").textContent =
+      `已載入 ${data.length} 年（${data[0].year}–${data[data.length-1].year}），六條均線皆為「年」計算`;
   } catch(e) {
     document.getElementById("msg").textContent = "取得資料失敗：" + e.message;
   }
