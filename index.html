@@ -13,6 +13,7 @@
   .card { width: 100%; max-width: 420px; background: #161b22;
     border: 1px solid #30363d; border-radius: 16px; padding: 20px; margin-top: 12px; }
   h1 { font-size: 18px; text-align: center; color: #58a6ff; margin-bottom: 4px; }
+  h2 { font-size: 14px; color: #8b949e; margin: 18px 0 8px; border-left: 3px solid #58a6ff; padding-left: 8px; }
   .time { text-align: center; font-size: 12px; color: #8b949e; margin-bottom: 16px; }
   .price { font-size: 36px; font-weight: 700; text-align: center; margin: 8px 0; }
   .row { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #21262d; }
@@ -24,10 +25,37 @@
   .up { background: rgba(248,81,73,.15); color: #ff7b72; }
   .down { background: rgba(63,185,80,.15); color: #3fb950; }
   .flat { background: rgba(139,148,158,.15); color: #8b949e; }
+  .advice { margin-top: 10px; padding: 12px; border-radius: 10px;
+    font-size: 14px; text-align: center; font-weight: 600; }
+  .advice-buy { background: rgba(248,81,73,.18); color: #ff7b72; border: 1px solid rgba(248,81,73,.4); }
+  .advice-sell { background: rgba(63,185,80,.18); color: #3fb950; border: 1px solid rgba(63,185,80,.4); }
+  .advice-wait { background: rgba(139,148,158,.15); color: #c9d1d9; border: 1px solid rgba(139,148,158,.3); }
   .trend { margin-top: 10px; text-align: center; font-size: 13px; color: #8b949e; }
   button { margin-top: 16px; width: 100%; padding: 12px; background: #238636;
     color: #fff; border: none; border-radius: 10px; font-size: 15px; font-weight: 600; }
   button:active { opacity: .7; }
+
+  /* 一週量能表 */
+  .week-row { display: flex; justify-content: space-between; padding: 8px 0;
+    border-bottom: 1px solid #21262d; font-size: 13px; }
+  .week-row:last-child { border-bottom: none; }
+  .week-date { color: #8b949e; width: 32%; }
+  .week-vol { font-weight: 600; width: 34%; text-align: right; }
+  .week-chg { width: 34%; text-align: right; font-weight: 600; }
+  .chg-up { color: #ff7b72; }
+  .chg-down { color: #3fb950; }
+  .chg-flat { color: #8b949e; }
+
+  /* 長條圖 */
+  .chart { display: flex; align-items: flex-end; gap: 6px; height: 120px;
+    padding: 8px 0; margin-top: 8px; }
+  .bar-wrap { flex: 1; display: flex; flex-direction: column;
+    align-items: center; justify-content: flex-end; height: 100%; }
+  .bar { width: 100%; max-width: 28px; border-radius: 4px 4px 0 0;
+    background: #58a6ff; transition: height .4s; min-height: 2px; }
+  .bar.hot { background: #ff7b72; }
+  .bar.cold { background: #3fb950; }
+  .bar-label { font-size: 10px; color: #8b949e; margin-top: 4px; }
 </style>
 </head>
 <body>
@@ -35,66 +63,146 @@
     <h1>台股加權指數量能監控</h1>
     <div class="time" id="time">載入中…</div>
     <div class="price" id="price">--</div>
+
     <div class="row"><span class="label">當日成交量（億元）</span><span class="value" id="vol">--</span></div>
     <div class="row"><span class="label">5 日均量</span><span class="value" id="ma5">--</span></div>
     <div class="row"><span class="label">20 日均量</span><span class="value" id="ma20">--</span></div>
+
     <div class="status flat" id="status">載入中…</div>
     <div class="trend" id="trend"></div>
+    <div class="advice advice-wait" id="advice">等待資料…</div>
+
+    <h2>一週量能明細</h2>
+    <div id="week-list"></div>
+
+    <h2>近 10 日量能趨勢圖</h2>
+    <div class="chart" id="chart"></div>
+
     <button onclick="load()">立即更新</button>
   </div>
+
 <script>
-// 抓 TWSE 加權指數當日資料（FMTQIK）
-// 回傳最新交易日收盤指數與成交金額（元）
 async function fetchTWSE() {
   const url = "https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK?response=json";
   const res = await fetch(url);
   const json = await res.json();
   if (!json.data || json.data.length === 0) throw new Error("no data");
-  // 取最後幾筆（最新交易日）
+
   const rows = json.data;
-  const latest = rows[rows.length - 1];
-  // 欄位：日期, 成交股數, 成交金額, 成交筆數, 發行量加權股價指數, 漲跌點數
   const parseNum = s => Number(String(s).replace(/,/g, ""));
-  const dateStr = latest[0];
-  const amount = parseNum(latest[2]); // 成交金額（元）
-  const taiex = parseNum(latest[4]);  // 加權指數
 
-  // 取近 20 個交易日成交金額算均量（不含當日）
-  const amounts = rows.slice(0, -1).map(r => parseNum(r[2]));
-  const ma5 = amounts.slice(-5).reduce((a,b)=>a+b,0) / 5;
-  const ma20 = amounts.slice(-20).reduce((a,b)=>a+b,0) / 20;
+  const parsed = rows.map(r => ({
+    date: r[0],
+    amount: parseNum(r[2]),
+    taiex: parseNum(r[4]),
+    change: parseNum(r[5])
+  }));
 
-  return { dateStr, taiex, amount, ma5, ma20 };
+  const latest = parsed[parsed.length - 1];
+  const prevAmounts = parsed.slice(0, -1).map(x => x.amount);
+  const ma5 = prevAmounts.slice(-5).reduce((a,b)=>a+b,0) / 5;
+  const ma20 = prevAmounts.slice(-20).reduce((a,b)=>a+b,0) / 20;
+
+  return { parsed, latest, ma5, ma20 };
 }
 
-function fmtYi(v) {
-  // 元 → 億元
-  return (v / 1e8).toFixed(0) + " 億";
+function fmtYi(v) { return (v / 1e8).toFixed(0) + " 億"; }
+
+function advise(d) {
+  const { latest, ma5, ma20 } = d;
+  const vol = latest.amount;
+  const chg = latest.change;
+  const priceUp = chg > 0;
+  const priceDown = chg < 0;
+
+  let statusText = "➖ 量能平穩";
+  let statusClass = "status flat";
+  if (vol > ma5 * 1.5) { statusText = "🔥 爆量（高於 5 日均量 1.5 倍）"; statusClass = "status up"; }
+  else if (vol > ma5) { statusText = "📈 量增（高於 5 日均量）"; statusClass = "status up"; }
+  else if (vol < ma5 * 0.7) { statusText = "📉 量縮（低於 5 日均量 7 成）"; statusClass = "status down"; }
+
+  let adviceText = "觀望：量能無明顯方向";
+  let adviceClass = "advice advice-wait";
+
+  if (vol > ma5 * 1.5) {
+    if (priceUp) { adviceText = "🔥 爆量上漲 → 適合做多（留意追高風險）"; adviceClass = "advice advice-buy"; }
+    else if (priceDown) { adviceText = "⚠️ 爆量下跌 → 適合做空／減碼"; adviceClass = "advice advice-sell"; }
+  } else if (vol < ma5 * 0.7) {
+    if (priceUp) { adviceText = "📉 量縮上漲 → 追多意願弱，宜觀望"; adviceClass = "advice advice-wait"; }
+    else if (priceDown) { adviceText = "📉 量縮下跌 → 賣壓不大，空方宜保守"; adviceClass = "advice advice-wait"; }
+  } else if (vol > ma5 && priceUp) {
+    adviceText = "📈 量增價漲 → 偏多操作"; adviceClass = "advice advice-buy";
+  } else if (vol > ma5 && priceDown) {
+    adviceText = "📉 量增價跌 → 偏空操作"; adviceClass = "advice advice-sell";
+  }
+
+  return { statusText, statusClass, adviceText, adviceClass };
+}
+
+function renderWeek(d) {
+  const box = document.getElementById("week-list");
+  box.innerHTML = "";
+  const last5 = d.parsed.slice(-5).reverse();
+  last5.forEach(x => {
+    const chgClass = x.change > 0 ? "chg-up" : x.change < 0 ? "chg-down" : "chg-flat";
+    const chgText = (x.change > 0 ? "+" : "") + x.change.toFixed(2);
+    box.innerHTML += `
+      <div class="week-row">
+        <span class="week-date">${x.date}</span>
+        <span class="week-vol">${fmtYi(x.amount)}</span>
+        <span class="week-chg ${chgClass}">${chgText}</span>
+      </div>`;
+  });
+}
+
+function renderChart(d) {
+  const chart = document.getElementById("chart");
+  chart.innerHTML = "";
+  const last10 = d.parsed.slice(-10);
+  const maxAmt = Math.max(...last10.map(x => x.amount));
+  last10.forEach(x => {
+    const h = maxAmt > 0 ? (x.amount / maxAmt) * 100 : 0;
+    const barClass = x.amount > d.ma5 * 1.5 ? "bar hot" :
+                     x.amount < d.ma5 * 0.7 ? "bar cold" : "bar";
+    chart.innerHTML += `
+      <div class="bar-wrap">
+        <div class="${barClass}" style="height:${h}%"></div>
+        <div class="bar-label">${x.date.slice(3, 6)}</div>
+      </div>`;
+  });
 }
 
 async function load() {
   document.getElementById("time").textContent = "更新中…";
   try {
     const d = await fetchTWSE();
-    document.getElementById("time").textContent = "資料日期：" + d.dateStr + "（TWSE 官方）";
-    document.getElementById("price").textContent = d.taiex.toLocaleString("zh-TW", {minimumFractionDigits:2});
-    document.getElementById("vol").textContent = fmtYi(d.amount);
+    const adv = advise(d);
+
+    document.getElementById("time").textContent = "資料日期：" + d.latest.date + "（TWSE 官方）";
+    document.getElementById("price").textContent = d.latest.taiex.toLocaleString("zh-TW", {minimumFractionDigits:2});
+    document.getElementById("vol").textContent = fmtYi(d.latest.amount);
     document.getElementById("ma5").textContent = fmtYi(d.ma5);
     document.getElementById("ma20").textContent = fmtYi(d.ma20);
 
     const st = document.getElementById("status");
-    if (d.amount > d.ma5 * 1.5) { st.textContent = "🔥 爆量 (高於 5 日均量 1.5 倍)"; st.className = "status up"; }
-    else if (d.amount > d.ma5) { st.textContent = "📈 量增 (高於 5 日均量)"; st.className = "status up"; }
-    else if (d.amount < d.ma5 * 0.7) { st.textContent = "📉 量縮 (低於 5 日均量 7 成)"; st.className = "status down"; }
-    else { st.textContent = "➖ 量能平穩"; st.className = "status flat"; }
+    st.textContent = adv.statusText;
+    st.className = adv.statusClass;
 
     document.getElementById("trend").textContent = d.ma5 > d.ma20
-      ? "5 日均量 > 20 日均量 (量能偏多)"
-      : "5 日均量 < 20 日均量 (量能偏空)";
+      ? "5 日均量 > 20 日均量（量能偏多）"
+      : "5 日均量 < 20 日均量（量能偏空）";
+
+    const advEl = document.getElementById("advice");
+    advEl.textContent = adv.adviceText;
+    advEl.className = adv.adviceClass;
+
+    renderWeek(d);
+    renderChart(d);
   } catch (e) {
     document.getElementById("time").textContent = "取得資料失敗：" + e.message;
   }
 }
+
 load();
 setInterval(load, 60000);
 </script>
