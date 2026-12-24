@@ -19,12 +19,13 @@
   button { width: 100%; padding: 12px; background: #238636; color: #fff;
     border: none; border-radius: 10px; font-weight: 600; font-size: 15px; margin-bottom: 12px; }
   #msg { text-align: center; font-size: 13px; color: #8b949e; margin-bottom: 10px; }
-
   .ma-table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
   .ma-table th, .ma-table td { padding: 6px 4px; border-bottom: 1px solid #21262d; text-align: right; }
   .ma-table th:first-child, .ma-table td:first-child { text-align: left; }
   .ma-table th { color: #8b949e; font-weight: 500; }
   .ma-val { font-weight: 700; }
+  .up { color: #ff7b72; }
+  .down { color: #3fb950; }
 </style>
 </head>
 <body>
@@ -36,12 +37,12 @@
 <div class="panel">
   <div id="chart"></div>
   <div class="legend">
-    <span><i class="dot" style="background:#f0b90b"></i>5 年均線</span>
-    <span><i class="dot" style="background:#ff7b72"></i>10 年均線</span>
-    <span><i class="dot" style="background:#58a6ff"></i>20 年均線</span>
-    <span><i class="dot" style="background:#3fb950"></i>60 年均線</span>
-    <span><i class="dot" style="background:#bc8cff"></i>120 年均線</span>
-    <span><i class="dot" style="background:#ff9bce"></i>200 年均線</span>
+    <span><i class="dot" style="background:#f0b90b"></i>5 年</span>
+    <span><i class="dot" style="background:#ff7b72"></i>10 年</span>
+    <span><i class="dot" style="background:#58a6ff"></i>20 年</span>
+    <span><i class="dot" style="background:#3fb950"></i>60 年</span>
+    <span><i class="dot" style="background:#bc8cff"></i>120 年</span>
+    <span><i class="dot" style="background:#ff9bce"></i>200 年</span>
   </div>
 </div>
 
@@ -59,52 +60,59 @@ const MA_COLORS = {5:"#f0b90b",10:"#ff7b72",20:"#58a6ff",60:"#3fb950",120:"#bc8c
 
 function parseNum(s) { return Number(String(s).replace(/,/g, "")); }
 
-// 抓「發行量加權股價指數」的月報表（MI_5MINS_HIST）
-async function fetchMonthIndex(year, month) {
-  const y = year;
-  const m = String(month).padStart(2, "0");
-  const url = `https://www.twse.com.tw/rwd/zh/afterTrading/MI_5MINS_HIST?date=${y}${m}01&response=json`;
-  const res = await fetch(url);
-  const json = await res.json();
-  if (!json.data) return [];
-  return json.data.map(r => ({
-    date: r[0],
-    open: parseNum(r[1]),
-    high: parseNum(r[2]),
-    low: parseNum(r[3]),
-    close: parseNum(r[4])
-  })).filter(r => r.close > 0);
+// 用 TWSE 官方「加權指數歷史資料」CSV（一次抓完整歷史）
+async function fetchHistory() {
+  const urls = [
+    "https://raw.githubusercontent.com/zoosewu/twstock-data/main/data/TWII.csv",
+    "https://raw.githubusercontent.com/JohnsonHuang/tw-stock-data/master/TWII.csv"
+  ];
+  for (const url of urls) {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) continue;
+      const text = await res.text();
+      const lines = text.trim().split("\n");
+      if (lines.length < 10) continue;
+
+      const header = lines[0].split(",");
+      const idxDate = header.findIndex(h => /date|日期/i.test(h));
+      const idxOpen = header.findIndex(h => /open|開盤/i.test(h));
+      const idxHigh = header.findIndex(h => /high|最高/i.test(h));
+      const idxLow = header.findIndex(h => /low|最低/i.test(h));
+      const idxClose = header.findIndex(h => /close|收盤/i.test(h));
+
+      const rows = lines.slice(1).map(l => {
+        const c = l.split(",");
+        return {
+          date: c[idxDate]?.trim(),
+          open: parseNum(c[idxOpen]),
+          high: parseNum(c[idxHigh]),
+          low: parseNum(c[idxLow]),
+          close: parseNum(c[idxClose])
+        };
+      }).filter(r => r.date && r.close > 0);
+
+      if (rows.length > 100) return rows;
+    } catch(e) {}
+  }
+  throw new Error("無法取得歷史資料");
 }
 
-async function fetchYearly() {
-  const now = new Date();
-  const startYear = 1988;
-  const endYear = now.getFullYear();
-  const endMonth = now.getMonth() + 1;
-
-  const yearly = [];
-
-  for (let y = startYear; y <= endYear; y++) {
-    let months = [];
-    const maxM = (y === endYear) ? endMonth : 12;
-    for (let m = 1; m <= maxM; m++) {
-      try {
-        const data = await fetchMonthIndex(y, m);
-        months = months.concat(data);
-      } catch(e) {}
+// 把日資料彙整成年 K
+function toYearly(daily) {
+  const map = new Map();
+  daily.forEach(d => {
+    const y = d.date.slice(0, 4);
+    if (!map.has(y)) {
+      map.set(y, { time: y + "-01-01", year: y, open: d.open, high: d.high, low: d.low, close: d.close });
+    } else {
+      const cur = map.get(y);
+      cur.high = Math.max(cur.high, d.high);
+      cur.low = Math.min(cur.low, d.low);
+      cur.close = d.close;
     }
-    if (months.length === 0) continue;
-
-    yearly.push({
-      time: y + "-01-01",
-      year: y,
-      open: months[0].open,
-      high: Math.max(...months.map(m => m.high)),
-      low: Math.min(...months.map(m => m.low)),
-      close: months[months.length - 1].close
-    });
-  }
-  return yearly;
+  });
+  return Array.from(map.values()).sort((a,b)=>a.year.localeCompare(b.year));
 }
 
 function calcMA(data, period) {
@@ -119,9 +127,11 @@ function calcMA(data, period) {
 }
 
 async function load() {
-  document.getElementById("msg").textContent = "載入中，TWSE 逐年抓取需 1～2 分鐘…";
+  document.getElementById("msg").textContent = "載入中…";
   try {
-    const data = await fetchYearly();
+    const daily = await fetchHistory();
+    const data = toYearly(daily).filter(d => Number(d.year) >= 1988);
+
     const chartEl = document.getElementById("chart");
     chartEl.innerHTML = "";
 
@@ -155,8 +165,7 @@ async function load() {
     chart.timeScale().fitContent();
 
     const latestClose = data[data.length - 1].close;
-    const tbody = document.getElementById("ma-values");
-    tbody.innerHTML = MA_PERIODS.map(p => {
+    document.getElementById("ma-values").innerHTML = MA_PERIODS.map(p => {
       const v = maValues[p];
       if (v == null) return `<tr><td>${p} 年均線</td><td>--</td><td>資料不足</td></tr>`;
       const diff = latestClose - v;
